@@ -110,5 +110,6 @@ function Evidence({ candidate }: { candidate: Commitment }) {
     <blockquote>{candidate.quote}</blockquote>
     <small>{candidate.speaker ?? 'Unknown speaker'}{candidate.start !== null && ' · ' + candidate.start.toFixed(2) + ' s'}
       {candidate.label === 'manual' ? ' · Added during review' : ' · ' + candidate.label.replaceAll('_', ' ') + ' · ' + Math.round((candidate.scores[candidate.label] ?? 0) * 100) + '%'}</small>
+    {candidate.explicit_review && <p>Direct action with a stated date. Check the quote before confirming.</p>}
   </>
 }

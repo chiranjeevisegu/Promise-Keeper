@@ -10,7 +10,6 @@ import json
 import os
 import secrets
 import sqlite3
-from contextlib import closing
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -19,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from app.main import create_app
+from backup_workspace import backup_workspace
 
 ROOT = Path(__file__).resolve().parent
 PILOT = ROOT / "data" / "pilot"
@@ -96,20 +96,8 @@ def create_pilot_app(database, credentials, port, frontend=None):
 
 
 def snapshot_database(source, destination):
-    source, destination = source.resolve(strict=True), destination.resolve()
     destination.parent.mkdir(parents=True, exist_ok=True)
-    # Reserve a new destination without overwriting a workspace or a previous backup.
-    descriptor = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    os.close(descriptor)
-    try:
-        with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as live:
-            with closing(sqlite3.connect(destination)) as snapshot:
-                live.backup(snapshot)
-                if snapshot.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-                    raise ValueError("SQLite backup failed its integrity check.")
-    except (OSError, sqlite3.Error, ValueError):
-        destination.unlink(missing_ok=True)
-        raise
+    backup_workspace(source, destination)
 
 
 def main():

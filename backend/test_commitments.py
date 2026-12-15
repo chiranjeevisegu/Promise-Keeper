@@ -6,11 +6,27 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app.commitment_graph import extract, grounded_deadline
-from app.commitment_model import LABELS, classifier_inputs, configured_model
+from app.commitment_model import LABELS, classifier_inputs, configured_model, routes_to_review
 from app.main import create_app
 
 
 class CommitmentWorkflowTest(TestCase):
+    def test_direct_dated_actions_are_reviewed_even_with_low_model_scores(self):
+        scores = dict.fromkeys(LABELS, 0.0)
+        scores["non_commitment"] = 1.0
+        for quote in ("I'll fix the cache bug by Monday.", "I will run the recovery tests tomorrow."):
+            with self.subTest(quote=quote):
+                self.assertTrue(routes_to_review("non_commitment", scores, quote))
+        for quote in (
+            "I cannot commit to fixing the cache by Monday.",
+            "The example says I'll send it tomorrow.",
+            "Could you send the report by Friday?",
+            "I'll never send the report by Friday.",
+            "We should run the recovery tests tomorrow.",
+        ):
+            with self.subTest(quote=quote):
+                self.assertFalse(routes_to_review("non_commitment", scores, quote))
+
     def test_invalid_extraction_keeps_later_candidates_eligible(self):
         candidate = {
             "speaker": "Priya",
@@ -85,7 +101,7 @@ class CommitmentWorkflowTest(TestCase):
                     "title": "Planning", "date": "2026-11-15", "owner_id": user["id"],
                 }).json()
                 base = f"/api/meetings/{meeting['id']}"
-                quote = "I'll send the checklist by Friday."
+                quote = "The checklist is mine to send."
                 client.put(base + "/transcript", json={"text": "Priya: " + quote}).raise_for_status()
                 url = base + "/commitments/manual"
                 with patch("app.commitment_graph.predict", return_value=[scores]):

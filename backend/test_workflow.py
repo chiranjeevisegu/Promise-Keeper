@@ -29,7 +29,9 @@ class MeetingWorkflowTest(TestCase):
             with TestClient(create_app(path)) as client:
                 self.assertTrue(client.get("/api/meetings").json()[0]["has_transcript"])
                 self.assertEqual(client.get(url + "/transcript").json()["text"], transcript)
-                updated = client.put(url + "/transcript", json={"text": "Edited transcript"})
+                updated = client.put(url + "/transcript", json={
+                    "text": "Edited transcript", "expected_updated_at": client.get(url + "/transcript").json()["updated_at"],
+                })
                 self.assertEqual(updated.status_code, 200, updated.text)
                 self.assertEqual(client.get(url + "/transcript").json()["text"], "Edited transcript")
                 self.assertEqual(client.delete(url).status_code, 204)

@@ -84,6 +84,8 @@ def evidence_documents(db, scope):
     docs = []
     seen = set()
     for promise, meeting in db.execute(ledger_query(scope)):
+        if promise.source_changed:
+            continue
         for offset, quote in enumerate(chunks(promise.quote)):
             docs.append(Evidence(
                 f"promise:{promise.id}:{offset}", meeting.id, meeting.title, meeting.date.isoformat(),

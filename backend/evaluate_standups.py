@@ -60,7 +60,8 @@ def build_review_queue(folder, output):
 def evaluate(rows, references, *, with_extraction=False):
     items = segments_as_items(rows)
     probabilities = predict(items)
-    flags = [routes_to_review(max(scores, key=scores.__getitem__), scores) for scores in probabilities]
+    flags = [routes_to_review(max(scores, key=scores.__getitem__), scores, item["quote"])
+             for item, scores in zip(items, probabilities, strict=True)]
     covered = missed = 0
     report = []
     for reference in references:

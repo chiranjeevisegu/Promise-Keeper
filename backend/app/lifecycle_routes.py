@@ -137,6 +137,8 @@ def update_lifecycle(promise_id: int, body: LifecycleUpdate, db: Database):
     evidence_url = str(body.evidence_url) if body.evidence_url else None
     attaches_evidence = body.evidence is not None or evidence_url is not None
     if body.status == "completed":
+        if promise.source_changed:
+            raise HTTPException(409, "Review this commitment against the changed transcript before completing it.")
         if any(record.status != "completed" for record in records):
             raise HTTPException(409, "Complete all prerequisites before closing this commitment.")
         if (promise.status != "completed" or attaches_evidence) and not body.confirm_completion:

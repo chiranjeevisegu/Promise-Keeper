@@ -7,7 +7,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .commitment_model import predict, routes_to_review
+from .commitment_model import explicit_review_candidate, predict, routes_to_review
 from .promise_dates import DATE_PHRASE
 
 DEFAULT_OLLAMA_MODEL = "qwen2.5:1.5b"
@@ -72,8 +72,12 @@ def classify(state: Workflow):
     candidates = []
     for index, (item, scores) in enumerate(zip(contextualized, predict(contextualized), strict=True)):
         label = max(scores, key=scores.__getitem__)
-        if routes_to_review(label, scores):
-            candidates.append({**item, "id": index, "label": label, "scores": scores, "details": Details().model_dump()})
+        if routes_to_review(label, scores, item["quote"]):
+            candidates.append({
+                **item, "id": index, "label": label, "scores": scores,
+                "explicit_review": explicit_review_candidate(item["quote"]),
+                "details": Details().model_dump(),
+            })
     return {"candidates": candidates}
 
 

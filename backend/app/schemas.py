@@ -32,8 +32,10 @@ class MeetingRead(MeetingInput):
 
 class TranscriptInput(BaseModel):
     text: str = Field(max_length=200_000)
+    expected_updated_at: str | None = Field(default=None, max_length=100)
 
 
-class TranscriptRead(TranscriptInput):
+class TranscriptRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
+    text: str
     updated_at: str | None = None

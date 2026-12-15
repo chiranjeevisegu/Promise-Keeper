@@ -42,7 +42,8 @@ def main():
         for name, rows in transcripts.items():
             started = time.perf_counter()
             probabilities = predict(rows)
-            selected = [routes_to_review(max(scores, key=scores.__getitem__), scores) for scores in probabilities]
+            selected = [routes_to_review(max(scores, key=scores.__getitem__), scores, row["quote"])
+                        for row, scores in zip(rows, probabilities, strict=True)]
             checked = 0
             for row, flagged in zip(rows, selected, strict=True):
                 if label := labels.get(row["id"]):

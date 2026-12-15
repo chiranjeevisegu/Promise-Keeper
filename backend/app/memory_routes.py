@@ -83,7 +83,7 @@ def related_promises(promise_id: int, db: Database):
     duplicates = db.execute(
         select(Promise, Meeting).join(Meeting).where(
             Promise.id != promise_id, Promise.owner_key == owner_key, Promise.task_key == task_key,
-            Promise.owner_key != "", Promise.task_key != "",
+            Promise.owner_key != "", Promise.task_key != "", Promise.source_changed.is_(False),
         ).order_by(Meeting.date.desc(), Promise.id.desc()).limit(12),
     ).all()
     duplicate_views = [promise_view(record, meeting) for record, meeting in duplicates]

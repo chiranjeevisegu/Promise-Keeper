@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -9,6 +10,23 @@ REVIEW_THRESHOLD = 0.35
 BASE_MODEL = "jhu-clsp/ettin-encoder-68m"
 DEFAULT_MODEL = Path(__file__).resolve().parents[1] / "data" / "phase3" / "classifier"
 WORKSPACE_MODEL = DEFAULT_MODEL.with_name("icsi-recall")
+DIRECT_ACTION = re.compile(
+    r"^\s*i(?:['’]ll| will| shall| promise to| commit to)\s+"
+    r"(?:send|deliver|finish|fix|run|upload|publish|document|update|book|attach|"
+    r"prepare|complete|review|submit|implement|test|share|schedule|investigate)\b",
+    re.IGNORECASE,
+)
+ACTION_DEADLINE = re.compile(
+    r"\b(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+    r"this afternoon|this evening|end of (?:the )?day|\d{4}-\d{2}-\d{2})\b",
+    re.IGNORECASE,
+)
+
+
+def explicit_review_candidate(quote):
+    # Keep direct, dated action statements available for human review even when
+    # the classifier scores them below its calibrated threshold.
+    return bool(DIRECT_ACTION.match(quote) and ACTION_DEADLINE.search(quote))
 
 
 def configured_model():
@@ -23,7 +41,9 @@ def commitment_score(scores):
     return sum(scores[label] for label in COMMITMENT_LABELS)
 
 
-def routes_to_review(label, scores):
+def routes_to_review(label, scores, quote=""):
+    if explicit_review_candidate(quote):
+        return True
     threshold = trained_review_threshold(str(configured_model()))
     if threshold is not None:
         return commitment_score(scores) >= threshold
@@ -52,8 +72,10 @@ def classifier_inputs(items, adjacent_context=False):
 
 @lru_cache(maxsize=1)
 def classifier():
+    import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
+    torch.set_num_threads(min(4, torch.get_num_threads()))
     path = configured_model()
     if not (path / "config.json").is_file():
         raise RuntimeError("Train and export the Phase 3 classifier before analyzing transcripts.")

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowUpRight, CalendarDays, FileText, Plus, Search, Trash2 } from 'lucide-react'
-import { api, type Meeting, type MeetingInput, type Transcript, type User } from './api'
+import { ApiError, api, type Meeting, type MeetingInput, type Transcript, type User } from './api'
 import { Button, EmptyState, ErrorMessage, formatDate, today } from './components'
 import { AudioEditor } from './audio'
 import { CommitmentReview } from './commitments'
@@ -41,6 +41,15 @@ export function MeetingEditor({ id, users, onChange }: { id?: number; users: Use
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [latestTranscript, setLatestTranscript] = useState<Transcript>()
+  const [reviewRevision, setReviewRevision] = useState(0)
+
+  useEffect(() => {
+    if (draftText === transcript.text) return
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [draftText, transcript.text])
 
   useEffect(() => {
     if (id === undefined) return
@@ -78,6 +87,7 @@ export function MeetingEditor({ id, users, onChange }: { id?: number; users: Use
     <a className="back-link" href="#/meetings"><ArrowLeft size={16} /> Meetings</a>
     <header className="page-heading"><div><h1>{id ? 'Meeting details' : 'New meeting'}</h1>
       <p>{id ? 'Manage the meeting and its saved transcript.' : 'Add the details, then enter the transcript.'}</p></div></header>
+    <p><a className="text-link" href="#/guide">Recording and commitment review guide</a></p>
     <ErrorMessage error={error} />
     {notice && <div className="success" role="status">{notice}</div>}
     {loading && <p role="status">Loading meeting…</p>}
@@ -101,20 +111,47 @@ export function MeetingEditor({ id, users, onChange }: { id?: number; users: Use
           </fieldset>
         </form>
         {id !== undefined && <form className="panel form-panel" onSubmit={event => void submit(event, async () => {
-          const saved = await api.saveTranscript(id, draftText)
-          setTranscript(saved)
-          setNotice('Transcript saved.')
+          try {
+            const saved = await api.saveTranscript(id, draftText, transcript.updated_at)
+            setTranscript(saved)
+            setLatestTranscript(undefined)
+            setReviewRevision(value => value + 1)
+            setNotice('Transcript saved. Review any commitments affected by your changes.')
+          } catch (failure) {
+            if (failure instanceof ApiError && failure.status === 409) setLatestTranscript(await api.transcript(id))
+            throw failure
+          }
         })}>
           <h2><FileText size={20} /> Transcript</h2>
           <fieldset disabled={busy}>
             <label>Manual transcript<textarea rows={11} maxLength={200000} value={draftText} onChange={event => setDraftText(event.target.value)} placeholder="Paste a transcript or type your meeting notes…" /></label>
             {transcript.updated_at && <small>Last saved {new Date(transcript.updated_at).toLocaleString()}</small>}
             <Button type="submit" disabled={draftText === transcript.text && Boolean(transcript.updated_at)}>Save transcript</Button>
+            {latestTranscript && <section className="transcript-conflict" aria-label="Transcript conflict">
+              <h3>Compare the latest saved text</h3>
+              <p>Your draft is still in the editor above. Choose which version to use before saving again.</p>
+              <label>Latest saved transcript<textarea readOnly rows={7} value={latestTranscript.text} /></label>
+              <Button variant="outline" onClick={() => {
+                setDraftText(latestTranscript.text)
+                setTranscript(latestTranscript)
+                setLatestTranscript(undefined)
+                setError('')
+              }}>Use latest saved text</Button>
+              <Button variant="outline" onClick={() => {
+                setTranscript(latestTranscript)
+                setLatestTranscript(undefined)
+                setError('')
+                setNotice('Your draft is ready for a new save against the version you just compared.')
+              }}>Keep my draft for a new save</Button>
+            </section>}
           </fieldset>
         </form>}
       </div>)}
-    {id !== undefined && !loading && !loadFailed && <AudioEditor id={id} onChange={onChange} />}
-    {id !== undefined && !loading && !loadFailed && <CommitmentReview id={id} />}
+    {id !== undefined && !loading && !loadFailed && <AudioEditor id={id} onChange={() => {
+      setReviewRevision(value => value + 1)
+      onChange()
+    }} />}
+    {id !== undefined && !loading && !loadFailed && <CommitmentReview key={reviewRevision} id={id} />}
     {id !== undefined && !loading && !loadFailed && <div className="delete-meeting">
       {confirmDelete ? <form onSubmit={event => void submit(event, async () => {
         await api.deleteMeeting(id)

@@ -73,7 +73,8 @@ def main():
             support = Counter(row["label"] for row in rows)
             truth = np.array([LABELS.index(row["label"]) for row in rows])
             report = evaluate({"train": train, "test": rows}, truth, probabilities[mask],
-                              REVIEW_THRESHOLD if threshold is None else threshold, legacy_routing=threshold is None)
+                              REVIEW_THRESHOLD if threshold is None else threshold,
+                              legacy_routing=threshold is None, explicit_review=True)
             values = report["slices"]["all"]
             classification, review = values["classification"], values["review_routing"]
             print(f"{path.name} | {sample} | n={len(rows)} | support {dict(support)}")

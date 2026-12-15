@@ -28,6 +28,9 @@ class InsightWorkflowTest(TestCase):
             "title": f"Review {aged}", "date": (date.today() - timedelta(days=aged)).isoformat(),
             "owner_id": self.profile,
         }).raise_for_status().json()["id"]
+        self.client.put(f"/api/meetings/{meeting}/transcript", json={
+            "text": f"{owner}: I'll {task.lower()}.",
+        }).raise_for_status()
         with Session(self.client.app.state.engine) as db:
             row = Promise(meeting_id=meeting, source="manual", evidence_key="0", line=0,
                           quote=f"I'll {task.lower()}.", speaker=owner, kind="manual",

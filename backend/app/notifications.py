@@ -35,7 +35,8 @@ def schedule_notifications(db, *, now=None, profile_id=None):
 
     promises = defaultdict(list)
     for promise in db.scalars(select(Promise).where(
-        Promise.status.in_(ACTIVE), Promise.owner_key.in_({profiles[prefs.profile_id] for prefs in settings}),
+        Promise.status.in_(ACTIVE), Promise.source_changed.is_(False),
+        Promise.owner_key.in_({profiles[prefs.profile_id] for prefs in settings}),
     )):
         promises[promise.owner_key].append(promise)
 

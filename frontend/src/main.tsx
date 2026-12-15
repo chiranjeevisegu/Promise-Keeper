@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Bell, BookCheck, CalendarDays, ChartNoAxesCombined, ChevronRight, Compass, FileText, LayoutDashboard, Moon, Plus, Settings as SettingsIcon, ShieldCheck, Sun, UsersRound } from 'lucide-react'
+import { Bell, BookCheck, BookOpen, CalendarDays, ChartNoAxesCombined, ChevronRight, Compass, FileText, LayoutDashboard, Moon, Plus, Settings as SettingsIcon, ShieldCheck, Sun, UsersRound } from 'lucide-react'
 import { api, type Meeting, type User } from './api'
 import { Button, ErrorMessage } from './components'
 import { MeetingEditor, MeetingList } from './meetings'
@@ -8,6 +8,7 @@ import { Insights } from './insights'
 import { MemoryExplorer, PromiseLedger } from './memory'
 import { Notifications } from './notifications'
 import { Settings } from './settings'
+import { Guide } from './guide'
 import './style.css'
 
 const navigation = [
@@ -18,6 +19,7 @@ const navigation = [
   { id: 'insights', label: 'Insights', icon: ChartNoAxesCombined },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'settings', label: 'Settings', icon: SettingsIcon },
+  { id: 'guide', label: 'User guide', icon: BookOpen },
 ]
 const readRoute = () => window.location.hash.slice(2) || 'overview'
 
@@ -116,9 +118,11 @@ function App() {
       <main>
         {failure && <><ErrorMessage error={failure} /><Button variant="outline" onClick={() => void refresh()}>Retry connection</Button></>}
         {!data && !failure && <p role="status">Loading workspace…</p>}
+        {route === 'guide' && <Guide users={data?.users ?? []} />}
         {data && <>
           {route === 'overview' && <>
             <header className="page-heading"><div><h1>Workspace overview</h1><p>Capture meetings and keep their transcripts in one place.</p></div><a className="button button-primary" href="#/meetings/new"><Plus size={18} /> New meeting</a></header>
+            <section className="panel onboarding"><div><h2>Get started with a meeting</h2><p>Follow the recording, review, and tracking walkthrough or try a sample transcript.</p></div><a className="button button-outline" href="#/guide">Open user guide <ChevronRight size={16} /></a></section>
             <div className="stats">
               <Stat icon={<CalendarDays size={20} />} title="Meetings" count={data.meetings.length} color="violet" />
               <Stat icon={<FileText size={20} />} title="Saved transcripts" count={data.meetings.filter(meeting => meeting.has_transcript).length} color="green" />

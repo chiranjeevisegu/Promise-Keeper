@@ -55,6 +55,16 @@ class LedgerReview(Base):
     checkpoint_id: Mapped[str] = mapped_column(primary_key=True)
 
 
+class SourceRevision(Base):
+    __tablename__ = "source_revisions"
+
+    meeting_id: Mapped[int] = mapped_column(ForeignKey("meetings.id", ondelete="CASCADE"), primary_key=True)
+    source: Mapped[str] = mapped_column(primary_key=True)
+    revision: Mapped[str] = mapped_column(primary_key=True)
+    items: Mapped[list[dict]] = mapped_column(JSON)
+    recorded_at: Mapped[str] = mapped_column(default=lambda: datetime.now(timezone.utc).isoformat())
+
+
 class Promise(Base):
     __tablename__ = "promises"
     __table_args__ = (UniqueConstraint("meeting_id", "source", "evidence_key"), {"sqlite_autoincrement": True})
@@ -78,6 +88,8 @@ class Promise(Base):
     confirmed_at: Mapped[str]
     due_date: Mapped[date | None]
     lifecycle_version: Mapped[int] = mapped_column(default=0, server_default="0")
+    source_revision: Mapped[str | None]
+    source_changed: Mapped[bool] = mapped_column(default=False, server_default="0")
 
 
 class PromiseDependency(Base):

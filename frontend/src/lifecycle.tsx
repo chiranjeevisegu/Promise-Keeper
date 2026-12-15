@@ -78,7 +78,7 @@ function LifecycleEditor({ data, users, onSave, onReload }: {
   }
 
   const available = options?.filter(option => !dependencies.some(item => item.id === option.id))
-  const blocked = status === 'completed' && dependencies.some(item => item.status !== 'completed')
+  const blocked = status === 'completed' && (promise.source_changed || dependencies.some(item => item.status !== 'completed'))
   const needsEvidence = status === 'completed' && promise.workflow_status !== 'completed'
   const needsConfirmation = status === 'completed' && (needsEvidence || Boolean(evidence.trim() || url.trim()))
   return <>
@@ -124,7 +124,9 @@ function LifecycleEditor({ data, users, onSave, onReload }: {
           {available?.length === 0 && <p>No more matching commitments.</p>}
         </div>
         {status === 'completed' && <div className="lifecycle-editor-section">
-          {blocked && <p role="status">Complete all prerequisites before closing this commitment.</p>}
+          {blocked && <p role="status">{promise.source_changed
+            ? 'Review this commitment against the changed transcript before completing it.'
+            : 'Complete all prerequisites before closing this commitment.'}</p>}
           <label>Completion evidence<textarea rows={3} maxLength={2000} value={evidence} onChange={event => setEvidence(event.target.value)} /></label>
           <label>Evidence link<input type="url" value={url} onChange={event => setUrl(event.target.value)} /></label>
           {needsConfirmation && <label className="check-label">

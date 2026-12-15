@@ -163,6 +163,21 @@ main { max-width: 1330px; margin: auto; padding: 40px 36px 55px; }
 .access-screen { min-height: 100dvh; display: grid; align-content: center; gap: 14px; max-width: 540px; }
 .access-card { padding: 26px; }
 .access-card h1 { margin-bottom: 20px; }
+.guide-intro, .guide-section { padding: 24px; margin-bottom: 20px; }
+.guide-intro h2, .guide-section h2 { margin-bottom: 12px; }
+.guide-intro p { margin-block: 12px; }
+.guide-sample { white-space: pre-wrap; overflow-wrap: anywhere; padding: 18px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; line-height: 1.7; margin-block: 16px; }
+.guide-search { margin-bottom: 20px; max-width: 650px; }
+.guide-search input { width: 100%; }
+.guide-section ol { list-style: decimal; padding-left: 22px; display: grid; gap: 12px; margin-bottom: 18px; line-height: 1.7; }
+.guide-capabilities { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 14px; margin-block: 18px; }
+.guide-capabilities div { border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+.guide-capabilities dt { color: var(--muted); margin-bottom: 6px; }
+.guide-capabilities dd { margin: 0; font-weight: 600; }
+.approved-source { display: grid; gap: 12px; justify-items: start; margin-block: 14px; }
+.source-warning, .transcript-conflict { padding: 16px; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 8px; background: var(--bg); }
+.source-warning p, .transcript-conflict p { margin-block: 10px; }
+.source-snapshot { padding: 14px; border: 1px solid var(--border); border-radius: 8px; width: 100%; overflow-wrap: anywhere; }
 .evidence-review { display: grid; gap: 10px; }
 .insight-heading { padding: 0 0 10px; }
 .insight-row { display: grid; gap: 4px; border-top: 1px solid var(--border); padding-top: 10px; }

@@ -4,6 +4,10 @@ Promise Keeper turns a meeting recording into a ledger of commitments. Each entr
 
 [Product demo](#product-demo) · [Architecture](#architecture) · [Run locally](#run-locally) · [Results](#results)
 
+[Stability review and implementation plan](docs/STABILITY_REVIEW.md) covers verified findings, priorities, and release checks.
+
+Open **User guide** in the app sidebar for the full recording-to-ledger walkthrough, an example transcript, searchable instructions, and workspace setup checks. The overview and meeting editor also link to the guide.
+
 ## Product demo
 
 The screenshots show a local workspace populated with fictional launch-planning meetings.
@@ -11,7 +15,7 @@ The screenshots show a local workspace populated with fictional launch-planning 
 ![Promise Keeper overview showing five meetings and four saved transcripts](docs/screenshots/overview.png)
 
 1. **Capture.** Create a profile and a meeting, then paste a transcript or upload an MP3, WAV, M4A, or MP4. Edit the transcript and speaker names while keeping the audio timestamps.
-2. **Review.** Choose the transcript source and run analysis. Check each draft against the quote, correct the details, and approve the entries you want in the ledger. Use **Add a missed commitment** for a line the detector skipped or **Review transcript manually** to work without the classifier.
+2. **Review.** Choose the transcript source and run analysis. Check each draft against the quote, correct the details, and approve the entries you want in the ledger. Direct, dated action statements can also be sent to review when their model score is low. Use **Add a missed commitment** for a line the detector skipped or **Review transcript manually** to work without the classifier.
 3. **Follow through.** Confirm an actual calendar date to activate reminders. Link prerequisites and attach evidence when completing a commitment. Use Memory Explorer to find and open a quote from a past meeting.
 
 ![Promise Ledger showing the original quote and its meeting link under an approved commitment](docs/screenshots/ledger.png)
@@ -36,7 +40,7 @@ Save this under **Manual transcript**. Approve Priya's promise and ask Memory Ex
 
 ## Architecture
 
-React and TypeScript run in the browser. FastAPI serves the API and the production build on one origin in pilot mode. The pilot uses one password-protected workspace. Its database and default inference services run locally.
+React and TypeScript run in the browser. FastAPI serves the API and the production build on one origin in pilot mode. The default local demo opens a shared workspace without sign-in. The launcher can enable password protection with `-RequirePassword`. Its database and default inference services run locally.
 
 ### From transcript to approved promise
 
@@ -84,6 +88,10 @@ flowchart LR
 
 Analysis locks one meeting at a time, so another meeting can still finish. A source edit changes the review revision. A stale approval is rejected, and retrying a completed save does not duplicate the promise. The original deadline wording stays attached to the quote. Scheduled alerts use the calendar date a user confirms.
 
+Approvals retain an immutable source snapshot. Editing a transcript or speaker marks earlier approvals for review and pauses their new reminders and follow-up drafts. The ledger can display the original approved source. Reapproving unchanged evidence preserves its promise ID. Correcting a deadline clears its calendar date for reconfirmation.
+
+Manual transcript API updates must include `expected_updated_at` from the latest transcript read. Stale or missing versions on an existing transcript return HTTP 409, and the browser preserves the draft for comparison.
+
 ### How Memory Explorer checks an answer
 
 ```mermaid
@@ -127,7 +135,9 @@ cd ../backend
 .\run-pilot.ps1
 ```
 
-Set a workspace password at the prompt and open [the local pilot](http://127.0.0.1:8000). The manual transcript and review path works without model downloads. For frontend development, run Uvicorn from `backend` on port 8000 and `npm.cmd run dev` from `frontend`, then open [Vite](http://localhost:5173).
+Open [the local pilot](http://127.0.0.1:8000). The default launcher opens the shared demo without a password. Add `-RequirePassword` to choose a workspace password. The manual transcript and review path works without model downloads. For frontend development, run Uvicorn from `backend` on port 8000 and `npm.cmd run dev` from `frontend`, then open [Vite](http://localhost:5173).
+
+For local CPU inference, run `.\run-pilot.ps1 -CpuOnly` from `backend`. The launcher checks classification and extraction and uses the local model service on port 11435. This option passed the live workflow check on the prepared laptop. Install Ollama and the documented models before using it on a fresh checkout.
 
 | Capability | Local setup |
 | --- | --- |
@@ -147,10 +157,13 @@ SQLite defaults to `backend/data/promise_keeper.db`. Set `PROMISE_KEEPER_DB_PATH
 
 | Check | Observed result |
 | --- | --- |
-| Application | 29 backend tests passed. The production frontend build and Chrome review-to-ledger flow passed, including manual recovery after a classifier failure. |
+| Application | 38 backend tests passed. The production frontend build and desktop/mobile Chrome checks passed, including transcript edit conflicts, source history, reapproval, and the in-app guide. |
 | Audio upload | One MP4 produced 23 timestamped segments. Speaker edits preserved the timestamps. |
 | Local field extraction | A known transcript example returned the expected task, owner, recipient, and deadline through Ollama. |
+| Source corrections | Earlier approvals retain their source snapshot. Changed sources pause follow-up actions until reviewed again. Corrected deadline wording clears the calendar date for reconfirmation. |
 | Memory Explorer | The expected citation appeared for 8 of 8 supported questions. The system abstained on all 3 unsupported questions in the same local benchmark. |
+| Scripted meeting acceptance check | A 2,937-word script representing a 20-minute meeting routed all 10 explicit reference promises after a review-routing fix. It also produced 13 extra candidates. Approval, ledger storage, prerequisites, overdue reminders, completion evidence, and cited retrieval passed. This authored scenario exercises the text workflow and requires human review. |
+| Local concurrent reads | 25 concurrent clients completed 250 requests to meetings, ledger, insights, and health with no failed responses. The measured 95th percentile was 197 ms. This short run excludes simultaneous uploads and model inference. |
 
 Two public standups were evaluated using selected timestamped reference commitments and the frozen `icsi-recall` export.
 

@@ -142,6 +142,7 @@ function NotificationCenter({ profile }: { profile: User }) {
           {!item.read_at && <span className={item.kind === 'overdue' ? 'badge badge-overdue' : 'badge badge-positive'}>Unread</span>}
         </div>
         <p>{item.body}</p>
+        {item.source_changed && <p>The source transcript changed after this alert. Recheck the commitment in the ledger.</p>}
         <small><time dateTime={item.created_at}>{timeLabel(item.created_at, applied?.timezone ?? timezone)}</time></small>
         <div className="memory-inline">
           {item.promise_id !== null && <a className="text-link" href={'#/ledger/' + item.promise_id}>Open commitment <ChevronRight size={15} /></a>}

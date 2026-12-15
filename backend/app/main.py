@@ -18,6 +18,7 @@ from .memory_routes import router as memory_router
 from .notification_routes import router as notification_router
 from .notifications import start_scheduler
 from .routes import router
+from .source_history import initialize_source_history
 
 
 def create_app(path: Path | None = None) -> FastAPI:
@@ -30,6 +31,7 @@ def create_app(path: Path | None = None) -> FastAPI:
             Base.metadata.create_all(engine)
             upgrade_promise_dates(engine)
             backfill_ledger(engine)
+            initialize_source_history(engine)
             app.state.engine = engine
             scheduler = start_scheduler(engine)
             try:

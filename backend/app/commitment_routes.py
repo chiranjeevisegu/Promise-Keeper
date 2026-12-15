@@ -1,6 +1,3 @@
-import hashlib
-import json
-import re
 from contextlib import contextmanager
 from typing import Literal
 
@@ -11,8 +8,9 @@ from pydantic import BaseModel, Field
 from .commitment_graph import Details, build_graph
 from .commitment_storage import meeting_lock
 from .ledger import save_review
-from .models import AudioTranscript, Meeting, Transcript
+from .models import Meeting, Promise, SourceRevision
 from .routes import Database, require_record
+from .source_history import revision_for, source_items
 
 router = APIRouter(prefix="/api")
 Source = Literal["manual", "audio"]
@@ -25,28 +23,7 @@ class Decision(BaseModel):
 
 def inputs(db, meeting_id, source):
     require_record(db, Meeting, meeting_id, "Meeting not found.")
-    items = []
-    if source == "audio":
-        record = db.get(AudioTranscript, meeting_id)
-        if record:
-            items = [
-                {"quote": row["text"], "speaker": record.names.get(row["speaker"], row["speaker"]), "start": row["start"]}
-                for row in record.segments if row["text"].strip()
-            ]
-    else:
-        record = db.get(Transcript, meeting_id)
-        if record:
-            for line in record.text.splitlines():
-                speaker, sep, utterance = line.partition(":")
-                speaker, text = (speaker.strip(), utterance) if sep and 0 < len(speaker.strip()) <= 40 else (None, line)
-                for quote in re.split(r"(?<=[.!?])\s+", text.strip()):
-                    if quote:
-                        items.append({"quote": quote, "speaker": speaker, "start": None})
-    previous = ""
-    for item in items:
-        item["context"] = previous
-        previous = f"{item['speaker'] or 'Unknown speaker'}: {item['quote']}"
-    return items
+    return source_items(db, meeting_id, source)
 
 
 @contextmanager
@@ -57,7 +34,7 @@ def workflow(db, meeting_id, source):
         items = inputs(db, meeting_id, source)
         file = db.get_bind().url.database
         db.rollback()
-        revision = hashlib.sha256(json.dumps(items, sort_keys=True).encode()).hexdigest()
+        revision = revision_for(items)
         config = {"configurable": {"thread_id": f"commitments:{meeting_id}:{source}"}}
         with tracing_context(enabled=False), SqliteSaver.from_conn_string(file) as saver:
             yield build_graph(saver), saver, config, revision, items
@@ -90,6 +67,18 @@ def result(graph, config, revision, db, meeting_id, source):
 def get_analysis(meeting_id: int, source: Source, db: Database):
     with workflow(db, meeting_id, source) as (graph, _, config, revision, _):
         return result(graph, config, revision, db, meeting_id, source)
+
+
+@router.get("/promises/{promise_id}/source-evidence")
+def source_evidence(promise_id: int, db: Database):
+    promise = require_record(db, Promise, promise_id, "Promise not found.")
+    snapshot = db.get(SourceRevision, (promise.meeting_id, promise.source, promise.source_revision)) if promise.source_revision else None
+    return {
+        "revision": promise.source_revision, "available": snapshot is not None,
+        "recorded_at": snapshot.recorded_at if snapshot else None,
+        "source_changed": promise.source_changed,
+        "quote": promise.quote, "speaker": promise.speaker, "start": promise.start,
+    }
 
 
 @router.post("/meetings/{meeting_id}/commitments/{source}")

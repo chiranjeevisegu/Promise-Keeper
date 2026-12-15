@@ -35,6 +35,10 @@ def upgrade_promise_dates(engine):
             connection.exec_driver_sql("ALTER TABLE promises ADD COLUMN due_date DATE")
         if "lifecycle_version" not in columns:
             connection.exec_driver_sql("ALTER TABLE promises ADD COLUMN lifecycle_version INTEGER NOT NULL DEFAULT 0")
+        if "source_revision" not in columns:
+            connection.exec_driver_sql("ALTER TABLE promises ADD COLUMN source_revision VARCHAR")
+        if "source_changed" not in columns:
+            connection.exec_driver_sql("ALTER TABLE promises ADD COLUMN source_changed BOOLEAN NOT NULL DEFAULT 0")
 
 
 def session_for(request):

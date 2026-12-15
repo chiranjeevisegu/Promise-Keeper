@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { ApprovedSource } from './source-evidence'
 import { ArrowUpRight, BookCheck, Compass, Link2, Search } from 'lucide-react'
 import { api, type Evidence, type LedgerPage, type Meeting, type MemoryResult, type PromiseRecord, type RelatedPromises, type Scope, type User } from './api'
 import { Button, EmptyState, ErrorMessage, formatDate, today } from './components'
@@ -109,9 +110,10 @@ function PromiseCard({ item, users, onSaved }: { item: PromiseRecord; users: Use
     <p className="memory-meta">{item.owner ?? 'Owner unspecified'}{item.recipient && ' → ' + item.recipient}
       {item.due_date ? ' · Due ' + formatDate(item.due_date) : item.deadline && ' · Deadline mentioned: ' + item.deadline}</p>
     <Source item={item} />
+    <ApprovedSource key={String(item.source_revision) + String(item.source_changed)} item={item} />
     <LifecyclePanel id={item.id} users={users} onSaved={onSaved} />
     {item.workflow_status === 'completed' && <EvidenceReviewPanel key={item.lifecycle_version} id={item.id} users={users} />}
-    {item.workflow_status !== 'completed' && item.workflow_status !== 'cancelled' && <FollowUpDraft id={item.id} />}
+    {!item.source_changed && item.workflow_status !== 'completed' && item.workflow_status !== 'cancelled' && <FollowUpDraft id={item.id} />}
     <a className="text-link" href={'#/insights/' + item.id}>View dependency graph <ArrowUpRight size={14} /></a>
     <Button variant="ghost" aria-expanded={show} onClick={() => void toggle()}><Link2 size={16} /> Related commitments</Button>
     {show && <div className="memory-stack">

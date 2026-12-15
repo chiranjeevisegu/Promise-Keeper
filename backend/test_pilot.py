@@ -106,7 +106,10 @@ class ParallelMeetingsTest(TestCase):
                 finally:
                     release.set()
                 initial = pending.result(timeout=8)
-            client.put(first + "/transcript", json={"text": "Priya: I'll send the updated checklist."}).raise_for_status()
+            client.put(first + "/transcript", json={
+                "text": "Priya: I'll send the updated checklist.",
+                "expected_updated_at": client.get(first + "/transcript").json()["updated_at"],
+            }).raise_for_status()
             self.assertEqual(client.put(first + "/commitments/manual", json={
                 "revision": initial["revision"], "approved": {"0": {"task": "Send the checklist"}},
             }).status_code, 409)

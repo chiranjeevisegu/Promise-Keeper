@@ -76,7 +76,10 @@ class MemoryWorkflowTest(TestCase):
         promise = "Priya: I'll send Rahul the launch checklist by Friday."
         meeting = self.meeting(promise)
         self.approve(meeting, self.review(meeting))
-        self.client.put(meeting + "/transcript", json={"text": "Rahul: Hello.\n" + promise}).raise_for_status()
+        self.client.put(meeting + "/transcript", json={
+            "text": "Rahul: Hello.\n" + promise,
+            "expected_updated_at": self.client.get(meeting + "/transcript").json()["updated_at"],
+        }).raise_for_status()
         self.approve(meeting, self.review(meeting), line=1)
         self.assertEqual(self.client.get("/api/promises").json()["total"], 1)
 
@@ -129,7 +132,10 @@ class MemoryWorkflowTest(TestCase):
                 self.assertEqual(answer["status"], "grounded")
                 self.assertEqual(answer["answer"], [cited.model_dump()])
 
-            self.client.put(meeting + "/transcript", json={"text": "Rahul: Lunch is at noon."}).raise_for_status()
+            self.client.put(meeting + "/transcript", json={
+                "text": "Rahul: Lunch is at noon.",
+                "expected_updated_at": self.client.get(meeting + "/transcript").json()["updated_at"],
+            }).raise_for_status()
             self.assertEqual(self.client.post("/api/memory/search", json={"query": "API gateway"}).json()["matches"], [])
             self.client.delete(meeting).raise_for_status()
             self.assertEqual(self.client.post("/api/memory/search", json={"query": "noon"}).json()["matches"], [])

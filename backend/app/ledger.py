@@ -5,16 +5,29 @@ import unicodedata
 from collections import Counter
 from datetime import datetime, timezone
 
-from sqlalchemy import inspect, select, text
+from sqlalchemy import case, inspect, or_, select, text, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
-from .models import LedgerReview, Meeting, Promise
+from .models import LedgerReview, Meeting, Promise, PromiseDependency
 from .promise_dates import lifecycle_status, resolve_date
+from .source_history import revision_for, source_items, store_revision
 
 
 def normalized(value):
     return " ".join(re.findall(r"\w+", unicodedata.normalize("NFKC", value or "").casefold()))
+
+
+def invalidate_completed_dependents(db, promise_id):
+    dependents = select(PromiseDependency.promise_id.label("id")).where(
+        PromiseDependency.prerequisite_id == promise_id,
+    ).cte(recursive=True)
+    dependents = dependents.union(select(PromiseDependency.promise_id).join(
+        dependents, PromiseDependency.prerequisite_id == dependents.c.id,
+    ))
+    db.execute(update(Promise).where(
+        Promise.id.in_(select(dependents.c.id)), Promise.status == "completed",
+    ).values(status="unverified", lifecycle_version=Promise.lifecycle_version + 1))
 
 
 def save_review(db, meeting_id, source, snapshot):
@@ -26,6 +39,9 @@ def save_review(db, meeting_id, source, snapshot):
     if not db.execute(decision.on_conflict_do_nothing()).rowcount:
         db.rollback()
         return
+
+    source_revision = store_revision(db, meeting_id, source, state["items"])
+    changed = source_revision != revision_for(source_items(db, meeting_id, source))
 
     occurrences = Counter()
     approved = {item["id"]: item for item in state["confirmed"]}
@@ -44,13 +60,25 @@ def save_review(db, meeting_id, source, snapshot):
             owner=details["owner"], owner_key=normalized(details["owner"]), task=details["task"],
             task_key=normalized(details["task"]), recipient=details["recipient"], deadline=details["deadline"],
             confirmed_at=confirmed_at,
+            source_revision=source_revision, source_changed=changed,
         )
-        db.execute(record.on_conflict_do_update(
+        changes = {key: getattr(record.excluded, key) for key in (
+            "line", "kind", "owner", "owner_key", "task", "task_key", "recipient", "deadline", "source_revision", "source_changed",
+        )}
+        work_changed = or_(Promise.task_key != record.excluded.task_key,
+                           Promise.owner_key != record.excluded.owner_key,
+                           Promise.recipient.is_distinct_from(record.excluded.recipient))
+        changes.update(
+            due_date=case((Promise.deadline.is_distinct_from(record.excluded.deadline), None), else_=Promise.due_date),
+            lifecycle_version=Promise.lifecycle_version + 1,
+            status=case(((Promise.status == "completed") & work_changed, "unverified"), else_=Promise.status),
+        )
+        saved = db.execute(record.on_conflict_do_update(
             index_elements=["meeting_id", "source", "evidence_key"],
-            set_={key: getattr(record.excluded, key) for key in (
-                "line", "kind", "owner", "owner_key", "task", "task_key", "recipient", "deadline",
-            )},
-        ))
+            set_=changes,
+        ).returning(Promise.id, Promise.status)).one()
+        if saved.status == "unverified":
+            invalidate_completed_dependents(db, saved.id)
     db.commit()
 
 
@@ -89,4 +117,5 @@ def promise_view(promise, meeting):
         "suggested_due_date": resolve_date(promise.deadline, meeting.date) if not promise.due_date else None,
         "status": lifecycle_status(promise), "workflow_status": promise.status,
         "lifecycle_version": promise.lifecycle_version, "confirmed_at": promise.confirmed_at,
+        "source_revision": promise.source_revision, "source_changed": promise.source_changed,
     }

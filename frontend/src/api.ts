@@ -3,9 +3,11 @@ export type User = UserInput & { id: number }
 export type MeetingInput = { title: string; date: string; owner_id: number }
 export type Meeting = MeetingInput & { id: number; has_transcript: boolean }
 export type Transcript = { text: string; updated_at: string | null }
+export type Readiness = { database: 'available' | 'unavailable'; classifier: 'configured' | 'missing'; extraction: 'available' | 'unavailable'; semantic_search: 'configured' | 'keyword_only' }
+export type SourceEvidence = { revision: string | null; available: boolean; recorded_at: string | null; source_changed: boolean; quote: string; speaker: string | null; start: number | null }
 export type CommitmentDetails = { owner: string | null; task: string | null; recipient: string | null; deadline: string | null }
 export type TranscriptLine = { id: number; quote: string; speaker: string | null; start: number | null }
-export type Commitment = TranscriptLine & { label: string; scores: Record<string, number>; details: CommitmentDetails }
+export type Commitment = TranscriptLine & { label: string; scores: Record<string, number>; details: CommitmentDetails; explicit_review?: boolean }
 export type Analysis = { revision: string; status: 'review' | 'processing' | 'complete'; candidates: Commitment[]; unflagged: TranscriptLine[]; confirmed: Commitment[]; extraction_unavailable: boolean; manual_review: boolean }
 export type AudioTranscript = {
   version: string
@@ -20,6 +22,7 @@ type Source = {
 export type PromiseRecord = Source & CommitmentDetails & {
   id: number; task: string; kind: string; status: string; confirmed_at: string
   due_date: string | null; suggested_due_date: string | null; workflow_status: WorkflowStatus; lifecycle_version: number
+  source_revision: string | null; source_changed: boolean
 }
 export type WorkflowStatus = 'pending' | 'in_progress' | 'unverified' | 'completed' | 'cancelled'
 export type Dependency = { id: number; task: string; meeting_title: string; owner: string | null; status: string }
@@ -47,7 +50,7 @@ export type NotificationSettings = {
 }
 export type InboxItem = {
   id: number; promise_id: number | null; kind: 'upcoming' | 'overdue' | 'summary'
-  title: string; body: string; created_at: string; read_at: string | null; can_follow_up: boolean
+  title: string; body: string; created_at: string; read_at: string | null; can_follow_up: boolean; source_changed: boolean
 }
 export type Inbox = { items: InboxItem[]; total: number; unread: number }
 export type InsightCommitment = {
@@ -100,7 +103,7 @@ async function request<T>(path: string, method = 'GET', body?: object | FormData
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event('pk-session-expired'))
     const failure = await response.json().catch(() => null)
-    if (typeof failure?.detail === 'string') throw new Error(failure.detail)
+    if (typeof failure?.detail === 'string') throw new ApiError(failure.detail, response.status)
     if (Array.isArray(failure?.detail)) {
       throw new Error(failure.detail.map((issue: { loc: string[]; msg: string }) =>
         issue.loc.slice(1).join(' ') + ' — ' + issue.msg).join('. '))
@@ -111,7 +114,13 @@ async function request<T>(path: string, method = 'GET', body?: object | FormData
   return response.json()
 }
 
+export class ApiError extends Error {
+  constructor(message: string, public status: number) { super(message) }
+}
+
 export const api = {
+  readiness: () => request<Readiness>('/readiness'),
+  sourceEvidence: (id: number) => request<SourceEvidence>(`/promises/${id}/source-evidence`),
   authStatus: () => request<{ required: boolean; authenticated: boolean }>('/auth/status'),
   signIn: (password: string) => request<{ authenticated: boolean }>('/auth/login', 'POST', { password }),
   signOut: () => request<{ authenticated: boolean }>('/auth/logout', 'POST'),
@@ -160,7 +169,8 @@ export const api = {
   saveMeeting: (body: MeetingInput, id?: number) => request<Meeting>(id ? '/meetings/' + id : '/meetings', id ? 'PUT' : 'POST', body),
   deleteMeeting: (id: number) => request<void>('/meetings/' + id, 'DELETE'),
   transcript: (id: number) => request<Transcript>('/meetings/' + id + '/transcript'),
-  saveTranscript: (id: number, text: string) => request<Transcript>('/meetings/' + id + '/transcript', 'PUT', { text }),
+  saveTranscript: (id: number, text: string, expectedUpdatedAt: string | null) =>
+    request<Transcript>('/meetings/' + id + '/transcript', 'PUT', { text, expected_updated_at: expectedUpdatedAt }),
   audioCapabilities: () => request<{ diarization: boolean }>('/audio/capabilities'),
   audioTranscript: (id: number) => request<AudioTranscript | null>('/meetings/' + id + '/audio-transcript'),
   transcribe: (id: number, file: File, diarize: boolean, language: 'auto' | 'en' = 'auto') => {

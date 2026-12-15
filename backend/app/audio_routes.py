@@ -9,8 +9,9 @@ from sqlalchemy.exc import IntegrityError
 
 from . import audio
 from .commitment_storage import delete_checkpoints, meeting_lock
-from .models import AudioTranscript, LedgerReview, Meeting, MemoryVector, Promise
+from .models import AudioTranscript, LedgerReview, Meeting, MemoryVector, Promise, SourceRevision
 from .routes import Database, require_record
+from .source_history import capture_source
 
 router = APIRouter(prefix="/api")
 SpeakerName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -73,6 +74,8 @@ def upload_audio(
     db.add(entry)
     result = read(entry)
     try:
+        db.flush()
+        capture_source(db, meeting_id, "audio")
         db.commit()
     except IntegrityError as error:
         db.rollback()
@@ -84,6 +87,7 @@ def upload_audio(
 def edit_audio(meeting_id: int, body: AudioEdit, db: Database):
     with meeting_lock(db, meeting_id):
         entry = require_record(db, AudioTranscript, meeting_id, "Audio transcript not found.")
+        capture_source(db, meeting_id, "audio")
         speakers = body.speakers if body.speakers is not None else [segment["speaker"] for segment in entry.segments]
         if len(body.texts) != len(entry.segments) or len(speakers) != len(entry.segments) or not body.names.keys() <= set(speakers):
             raise HTTPException(422, "Transcript segments or speaker IDs do not match.")
@@ -95,6 +99,8 @@ def edit_audio(meeting_id: int, body: AudioEdit, db: Database):
         ).values(segments=segments, names=body.names, version=version))
         if not result.rowcount:
             raise HTTPException(409, "The audio transcript changed. Reload the page before saving.")
+        db.refresh(entry)
+        capture_source(db, meeting_id, "audio")
         db.execute(delete(MemoryVector).where(MemoryVector.meeting_id == meeting_id))
         db.commit()
     return AudioRead(version=version, segments=segments, names=body.names)
@@ -107,5 +113,6 @@ def delete_audio(meeting_id: int, db: Database):
         delete_checkpoints(db, meeting_id, "audio")
         db.execute(delete(Promise).where(Promise.meeting_id == meeting_id, Promise.source == "audio"))
         db.execute(delete(LedgerReview).where(LedgerReview.meeting_id == meeting_id, LedgerReview.source == "audio"))
+        db.execute(delete(SourceRevision).where(SourceRevision.meeting_id == meeting_id, SourceRevision.source == "audio"))
         db.execute(delete(MemoryVector).where(MemoryVector.meeting_id == meeting_id))
         db.commit()

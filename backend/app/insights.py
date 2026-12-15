@@ -15,6 +15,8 @@ def dependency_edges(db):
 
 
 def risk_for(promise, prerequisites, today):
+    if promise.source_changed:
+        return {"level": "insufficient", "score": None, "reasons": ["Source transcript changed. Review this commitment again."]}
     if promise.status not in ACTIVE:
         return {"level": "closed", "score": None, "reasons": []}
     blockers = [item for item in prerequisites if item.status != "completed"]

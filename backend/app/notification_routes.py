@@ -62,14 +62,15 @@ def inbox(profile_id: int, db: Database, offset: Annotated[int, Query(ge=0)] = 0
     scope = AppNotification.profile_id == profile_id
     total = db.scalar(select(func.count()).select_from(AppNotification).where(scope))
     unread = db.scalar(select(func.count()).select_from(AppNotification).where(scope, AppNotification.read_at.is_(None)))
-    records = db.execute(select(AppNotification, Promise.status).outerjoin(Promise)
+    records = db.execute(select(AppNotification, Promise.status, Promise.source_changed).outerjoin(Promise)
                          .where(scope).order_by(AppNotification.id.desc()).limit(30).offset(offset))
     return {
         "items": [{
             "id": record.id, "promise_id": record.promise_id, "kind": record.kind,
             "title": record.title, "body": record.body, "created_at": record.created_at,
-            "read_at": record.read_at, "can_follow_up": status in ACTIVE,
-        } for record, status in records],
+            "read_at": record.read_at, "can_follow_up": status in ACTIVE and not changed,
+            "source_changed": bool(changed),
+        } for record, status, changed in records],
         "total": total, "unread": unread,
     }
 
@@ -98,6 +99,8 @@ def mark_read(profile_id: int, db: Database, notification_id: Annotated[int | No
 @router.get("/promises/{promise_id}/follow-up")
 def draft_follow_up(promise_id: int, db: Database):
     promise = require_record(db, Promise, promise_id, "Promise not found.")
+    if promise.source_changed:
+        raise HTTPException(409, "Review this commitment against the changed transcript before following up.")
     if promise.status not in ACTIVE:
         raise HTTPException(409, "Follow-up drafts are available for open commitments.")
     return {"draft": follow_up(promise, date.today())}

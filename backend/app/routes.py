@@ -1,16 +1,20 @@
 from datetime import datetime, timezone
+import os
+from pathlib import Path
 from typing import Annotated
 
+import httpx
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from sqlalchemy import delete, select
-from sqlalchemy.dialects.sqlite import insert
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import delete, select, text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .commitment_storage import delete_checkpoints, meeting_lock
 from .database import session_for
 from .models import AudioTranscript, Meeting, MemoryVector, Transcript, User
 from .schemas import MeetingInput, MeetingRead, TranscriptInput, TranscriptRead, UserInput, UserRead
+from .source_history import capture_source
 
 router = APIRouter(prefix="/api")
 
@@ -42,6 +46,43 @@ def persist_user(db, user):
 @router.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@router.get("/readiness")
+def readiness(db: Database):
+    from .commitment_graph import DEFAULT_OLLAMA_MODEL
+    from .commitment_model import configured_model
+
+    try:
+        db.execute(text("SELECT 1"))
+        database = "available"
+    except SQLAlchemyError:
+        database = "unavailable"
+    finally:
+        db.rollback()
+    classifier = configured_model()
+    weights = any((classifier / name).is_file() for name in (
+        "model.safetensors", "model.safetensors.index.json", "pytorch_model.bin", "pytorch_model.bin.index.json",
+    ))
+    embeddings = Path(os.getenv("PROMISE_KEEPER_EMBEDDING_MODEL", str(Path(__file__).resolve().parents[1] / "data/models/all-MiniLM-L6-v2")))
+    extraction = "unavailable"
+    required_model = os.getenv("PROMISE_KEEPER_OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL)
+    answer_model = os.getenv("PROMISE_KEEPER_MEMORY_MODEL", required_model)
+    try:
+        with httpx.Client(timeout=2, trust_env=False) as client:
+            response = client.get(os.getenv("PROMISE_KEEPER_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/") + "/api/tags")
+            response.raise_for_status()
+            models = {entry["name"] for entry in response.json()["models"]}
+            needed = {name if ":" in name else name + ":latest" for name in (required_model, answer_model)}
+            extraction = "available" if needed <= models else "unavailable"
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        pass
+    return {
+        "database": database,
+        "classifier": "configured" if (classifier / "config.json").is_file() and weights else "missing",
+        "extraction": extraction,
+        "semantic_search": "configured" if (embeddings / "model.safetensors").is_file() else "keyword_only",
+    }
 
 
 @router.get("/users", response_model=list[UserRead])
@@ -122,11 +163,21 @@ def get_transcript(meeting_id: int, db: Database):
 @router.put("/meetings/{meeting_id}/transcript", response_model=TranscriptRead)
 def save_transcript(meeting_id: int, body: TranscriptInput, db: Database):
     with meeting_lock(db, meeting_id):
+        db.execute(text("BEGIN IMMEDIATE"))
         require_record(db, Meeting, meeting_id, "Meeting not found.")
+        existing = db.get(Transcript, meeting_id)
+        if (existing.updated_at if existing else None) != body.expected_updated_at:
+            raise HTTPException(409, "The transcript changed in another view. Compare the latest saved text before saving your draft.")
+        capture_source(db, meeting_id, "manual")
         values = {"text": body.text, "updated_at": datetime.now(timezone.utc).isoformat()}
-        statement = insert(Transcript).values(meeting_id=meeting_id, **values)
         try:
-            db.execute(statement.on_conflict_do_update(index_elements=[Transcript.meeting_id], set_=values))
+            if existing:
+                existing.text = body.text
+                existing.updated_at = values["updated_at"]
+            else:
+                db.add(Transcript(meeting_id=meeting_id, **values))
+            db.flush()
+            capture_source(db, meeting_id, "manual")
             db.execute(delete(MemoryVector).where(MemoryVector.meeting_id == meeting_id))
             db.commit()
         except IntegrityError as error:

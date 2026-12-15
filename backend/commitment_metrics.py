@@ -3,7 +3,7 @@ from collections import Counter
 import numpy as np
 from sklearn.metrics import average_precision_score, classification_report, confusion_matrix, fbeta_score, precision_recall_curve, precision_recall_fscore_support
 
-from app.commitment_model import COMMITMENT_LABELS, LABELS, REVIEW_THRESHOLD
+from app.commitment_model import COMMITMENT_LABELS, LABELS, REVIEW_THRESHOLD, explicit_review_candidate
 
 
 def commitment_targets(truth, probabilities):
@@ -22,12 +22,14 @@ def tune_threshold(truth, probabilities, beta=1.0):
     return max(cutoffs, key=lambda value: (fbeta_score(gold, ranking >= value, beta=beta), value)).item()
 
 
-def evaluate(partitions, truth, probabilities, threshold=REVIEW_THRESHOLD, *, legacy_routing=False):
+def evaluate(partitions, truth, probabilities, threshold=REVIEW_THRESHOLD, *, legacy_routing=False, explicit_review=False):
     predictions = probabilities.argmax(axis=1)
     commitment, ranking = commitment_targets(truth, probabilities)
     reviewed = ranking >= threshold
     if legacy_routing:
         reviewed |= np.isin(predictions, [LABELS.index(label) for label in COMMITMENT_LABELS])
+    if explicit_review:
+        reviewed |= np.array([explicit_review_candidate(row["quote"]) for row in partitions["test"]])
     majority = Counter(row["label"] for row in partitions["train"]).most_common(1)[0][0]
     indices = list(range(len(LABELS)))
     sources = np.array([row["source"] for row in partitions["test"]])
